@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Bus Fair Table</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+  /* Dark theme & fonts */
+  body {
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    background: #121212;
+    color: #e0e0e0;
+    padding: 20px;
+    transition: background 0.3s, color 0.3s;
+  }
+
+  h1 {
+    color: #4fc3f7;
+    text-align: center;
+    margin-bottom: 20px;
+  }
+
+  /* Inputs and buttons */
+  input, button {
+    padding: 10px 15px;
+    margin: 5px 0;
+    border-radius: 8px;
+    border: none;
+    font-size: 1em;
+    outline: none;
+  }
+
+  input {
+    width: 100%;
+    max-width: 400px;
+    background: #1e1e1e;
+    color: #e0e0e0;
+    border: 1px solid #333;
+    transition: border 0.3s;
+  }
+
+  input:focus {
+    border: 1px solid #4fc3f7;
+  }
+
+  button {
+    background: #4fc3f7;
+    color: #121212;
+    cursor: pointer;
+    font-weight: bold;
+    transition: background 0.3s, transform 0.2s;
+  }
+
+  button:hover {
+    background: #29b6f6;
+    transform: translateY(-2px);
+  }
+
+  /* Table */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 20px;
+    animation: fadeIn 0.5s ease-in;
+  }
+
+  th, td {
+    padding: 10px;
+    text-align: center;
+    border-bottom: 1px solid #333;
+  }
+
+  th {
+    background: #1e1e1e;
+    color: #4fc3f7;
+  }
+
+  tbody tr:hover {
+    background: #2a2a2a;
+  }
+
+  /* Responsive table for mobile */
+  @media (max-width: 768px) {
+    table, thead, tbody, th, td, tr {
+      display: block;
+    }
+    tr { margin-bottom: 15px; }
+    td {
+      text-align: right;
+      padding-left: 50%;
+      position: relative;
+    }
+    td::before {
+      content: attr(data-label);
+      position: absolute;
+      left: 10px;
+      width: 45%;
+      text-align: left;
+      font-weight: bold;
+      color: #4fc3f7;
+    }
+  }
+
+  /* Error message */
+  #error {
+    color: #ff5252;
+    font-weight: bold;
+    margin-top: 10px;
+    text-align: center;
+  }
+
+  /* Loader animation */
+  #loader {
+    border: 6px solid #1e1e1e;
+    border-top: 6px solid #4fc3f7;
+    border-radius: 50%;
+    width: 50px;
+    height: 50px;
+    animation: spin 1s linear infinite;
+    margin: 40px auto;
+    display: none;
+  }
+
+  @keyframes spin {
+    0% { transform: rotate(0deg);}
+    100% { transform: rotate(360deg);}
+  }
+
+  /* Table fade-in animation */
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(10px);}
+    to { opacity: 1; transform: translateY(0);}
+  }
+
+</style>
+</head>
+<body>
+
+<h1>🚌 Bus Fair Table</h1>
+
+<div style="display: flex; justify-content: flex-start; align-items: center; gap: 10px; max-width: 600px; margin: auto; flex-wrap: wrap;">
+  <input id="end" list="endOptions" placeholder="Type End Location..." 
+         style="padding:10px 15px; border-radius:8px; border:1px solid #333; background:#1e1e1e; color:#e0e0e0; outline:none; width:250px;">
+  <button onclick="applyFilter()" 
+          style="background:#4fc3f7; color:#121212; padding:10px 15px; border-radius:8px; border:none; font-weight:bold; cursor:pointer;">Search</button>
+  <button onclick="resetTable()" 
+          style="background:#4fc3f7; color:#121212; padding:10px 15px; border-radius:8px; border:none; font-weight:bold; cursor:pointer;">Reset</button>
+</div>
+
+
+
+
+<div id="error"></div>
+<div id="loader"></div>
+
+<div style="overflow-x:auto;">
+  <table>
+    <thead>
+      <tr>
+        <th>Section_Count</th>
+        <th>Route_No</th>
+        <th>Start Location</th>
+        <th>Via</th>
+        <th>End Location</th>
+        <th>Normal Fare</th>
+        <th>Luxury Fare</th>
+        <th>Super Luxury Fare</th>
+      </tr>
+    </thead>
+    <tbody id="tableBody"></tbody>
+  </table>
+</div>
+
+<script>
+const csvUrl = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQq-_D6srOapvJepxBvhbkSDVHKcJDvGsofqhc100-8RPIpjwVnF6nfLQD7DQ_WEqyOjdZq__xn25jA/pub?gid=1075920462&single=true&output=csv";
+
+let data = [];
+
+/* Loader show/hide */
+function showLoader(show) {
+  document.getElementById('loader').style.display = show ? 'block' : 'none';
+}
+
+/* CSV parser */
+function parseCSV(text) {
+  const rows = [];
+  let row = [], current = "", inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i], next = text[i+1];
+    if (char === '"' && inQuotes && next === '"') { current+='"'; i++; }
+    else if (char === '"') inQuotes = !inQuotes;
+    else if (char === ',' && !inQuotes) { row.push(current); current=""; }
+    else if (char === '\n' && !inQuotes) { row.push(current); rows.push(row); row=[]; current=""; }
+    else current += char;
+  }
+  row.push(current); rows.push(row);
+  return rows;
+}
+
+/* Load CSV with loader */
+async function loadData() {
+  showLoader(true);
+  try {
+    const res = await fetch(csvUrl);
+    const text = await res.text();
+    const rows = parseCSV(text.trim());
+    const headers = rows.shift();
+    data = rows.map(r => {
+      let obj = {};
+      headers.forEach((h,i)=> obj[h.trim()]=r[i]?.trim());
+      return obj;
+    });
+    fillEndAutocomplete();
+    renderTable(data);
+  } catch(e) {
+    document.getElementById('error').textContent = "Failed to load data.";
+  }
+  showLoader(false);
+}
+
+/* Fill End Location autocomplete */
+function fillEndAutocomplete() {
+  const endOptions = document.getElementById("endOptions");
+  endOptions.innerHTML = "";
+  const endLocations = [...new Set(data.map(r => r["End Location"]))].sort();
+  endLocations.forEach(v => {
+    const option = document.createElement("option");
+    option.value = v;
+    endOptions.appendChild(option);
+  });
+}
+
+/* Render table */
+function renderTable(rows) {
+  const body = document.getElementById("tableBody");
+  let html = "";
+  rows.forEach(r=>{
+    html += `<tr>
+      <td data-label="Section_Count">${r.Section_Count}</td>
+      <td data-label="Route_No">${r.Route_No}</td>
+      <td data-label="Start Location">${r["Start Location"]}</td>
+      <td data-label="Via">${r.Via}</td>
+      <td data-label="End Location">${r["End Location"]}</td>
+      <td data-label="Normal Fare">${r["Normal_Bus_fair"]}</td>
+      <td data-label="Luxury Fare">${r["Luxury_Bus_fair"]}</td>
+      <td data-label="Super Luxury Fare">${r["Sper_Luxury_Bus_fair"]}</td>
+    </tr>`;
+  });
+  body.innerHTML = html;
+}
+
+/* Filter by End Location */
+function applyFilter() {
+  const endValue = document.getElementById("end").value.trim();
+  const error = document.getElementById("error");
+  error.textContent = "";
+  if (!endValue) {
+    error.textContent = "⚠️ Enter End Location.";
+    return;
+  }
+  showLoader(true);
+  setTimeout(() => {
+    const filtered = data.filter(r => r["End Location"].toLowerCase() === endValue.toLowerCase());
+    if (filtered.length === 0) {
+      error.textContent = `❌ "${endValue}" not found.`;
+    }
+    renderTable(filtered);
+    showLoader(false);
+  }, 300); // smooth loading animation
+}
+
+/* Reset */
+function resetTable() {
+  document.getElementById("end").value = "";
+  document.getElementById("error").textContent = "";
+  renderTable(data);
+}
+
+loadData(); // initial load
+</script>
+
+</body>
+</html>
